@@ -32,7 +32,12 @@ const completeMessage = document.getElementById("completeMessage");
 const surpriseButton = document.getElementById("surpriseButton");
 
 const sectionNavigationLinks =
-    document.querySelectorAll(".section-nav-link");
+    document.querySelectorAll(".section-nav-link[href]");
+const accountButton = document.getElementById("accountButton");
+const accountDropdown = document.getElementById("accountDropdown");
+const logoutButton = document.getElementById("logoutButton");
+const accountMenuMessage = document.getElementById("accountMenuMessage");
+let currentUser = null;
 
 const navigableSections = [
     document.getElementById("outfit-studio"),
@@ -58,6 +63,87 @@ function setActiveNavigation(sectionId) {
     });
 }
 
+function apiRequest(url, options = {}) {
+    return window.OutfitAuth.request(url, options);
+}
+
+function readApiResponse(response) {
+    return window.OutfitAuth.readJson(response);
+}
+
+function navigateToAccount(view = "login", returnTo = null) {
+    const params = new URLSearchParams({ view });
+    const validReturnTargets = ["outfit-studio", "my-wardrobe", "saved-outfits"];
+    if (validReturnTargets.includes(returnTo)) {
+        params.set("returnTo", returnTo);
+    }
+    window.location.assign(`/account?${params.toString()}`);
+}
+
+function closeAccountMenu(returnFocus = false) {
+    accountDropdown.hidden = true;
+    accountButton.setAttribute("aria-expanded", "false");
+    if (returnFocus) accountButton.focus();
+}
+
+function setAuthenticatedUser(user) {
+    currentUser = user;
+    closeAccountMenu();
+    document.body.classList.toggle("is-authenticated", Boolean(user));
+    document.getElementById("wardrobeAuthGate").hidden = Boolean(user);
+    document.getElementById("outfitsAuthGate").hidden = Boolean(user);
+    document.getElementById("wardrobePrivateContent").hidden = !user;
+    document.getElementById("outfitsPrivateContent").hidden = !user;
+    accountButton.textContent = user ? "My Account" : "Sign In";
+    accountButton.setAttribute(
+        "aria-label",
+        user ? `My Account for ${user.email}` : "Sign in or create an account"
+    );
+    accountMenuMessage.textContent = "";
+
+    if (user) {
+        loadWardrobe();
+        loadSavedOutfits();
+        return;
+    }
+
+    document.getElementById("wardrobeItems").textContent =
+        "Log in to view your clothing collection.";
+    document.getElementById("savedOutfitsList").textContent =
+        "Log in to view your saved outfits.";
+    document.getElementById("wardrobeCount").textContent = "0 items";
+    resetClothingForm();
+    document.getElementById("clothingMessage").textContent = "";
+    document.getElementById("aiOutfitResults").replaceChildren();
+    document.getElementById("aiStylistMessage").textContent = "";
+}
+
+async function logOut() {
+    logoutButton.disabled = true;
+    accountMenuMessage.textContent = "";
+    try {
+        const response = await apiRequest("/api/auth/logout", { method: "POST" });
+        const data = await readApiResponse(response);
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "Could not log out.");
+        }
+
+        window.OutfitAuth.clearCsrfToken();
+        setAuthenticatedUser(null);
+        document.getElementById("aiStylistForm").reset();
+        setActiveNavigation("outfit-studio");
+        document.getElementById("outfit-studio").scrollIntoView({
+            behavior: "smooth",
+            block: "start"
+        });
+    } catch (error) {
+        console.error("Logout failed:", error);
+        accountMenuMessage.textContent = error.message || "Could not log out. Please try again.";
+    } finally {
+        logoutButton.disabled = false;
+    }
+}
+
 sectionNavigationLinks.forEach(function (link) {
     link.addEventListener("click", function (event) {
         const targetId = link.getAttribute("href").slice(1);
@@ -66,8 +152,63 @@ sectionNavigationLinks.forEach(function (link) {
         if (!target) return;
 
         event.preventDefault();
+        if (link.hasAttribute("data-private-section") && !currentUser) {
+            navigateToAccount("login", targetId);
+            return;
+        }
         setActiveNavigation(targetId);
         target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+});
+
+accountButton.addEventListener("click", function () {
+    if (!currentUser) {
+        navigateToAccount();
+        return;
+    }
+
+    const isExpanded = accountButton.getAttribute("aria-expanded") === "true";
+    accountDropdown.hidden = isExpanded;
+    accountButton.setAttribute("aria-expanded", String(!isExpanded));
+    if (!isExpanded) {
+        accountDropdown.querySelector('[role="menuitem"]').focus();
+    }
+});
+
+logoutButton.addEventListener("click", logOut);
+accountDropdown.addEventListener("click", function (event) {
+    if (event.target.closest("a")) closeAccountMenu();
+});
+accountDropdown.addEventListener("keydown", function (event) {
+    const items = Array.from(accountDropdown.querySelectorAll('[role="menuitem"]'))
+        .filter(function (item) {
+            return !item.disabled;
+        });
+    const currentIndex = items.indexOf(document.activeElement);
+    let nextIndex = currentIndex;
+
+    if (event.key === "ArrowDown") nextIndex = (currentIndex + 1) % items.length;
+    else if (event.key === "ArrowUp") nextIndex = (currentIndex - 1 + items.length) % items.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = items.length - 1;
+    else return;
+
+    event.preventDefault();
+    items[nextIndex].focus();
+});
+document.addEventListener("click", function (event) {
+    if (!event.target.closest(".account-nav-area")) closeAccountMenu();
+});
+document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !accountDropdown.hidden) {
+        closeAccountMenu(true);
+    }
+});
+
+document.querySelectorAll("[data-open-auth]").forEach(function (button) {
+    button.addEventListener("click", function () {
+        const section = button.closest("section");
+        navigateToAccount("login", section ? section.id : null);
     });
 });
 
@@ -155,7 +296,7 @@ async function searchEbay(searchTerm) {
         throw new Error("eBay search failed.");
     }
 
-    const data = await response.json();
+    const data = await readApiResponse(response);
 
     if (!data.success) {
         throw new Error("eBay search failed.");
@@ -577,6 +718,11 @@ searchInput.addEventListener("keydown", function (event) {
 // ---------------------------------------
 
 completeButton.addEventListener("click", async function () {
+    if (!currentUser) {
+        navigateToAccount("login", "outfit-studio");
+        return;
+    }
+
     const selectedShirt = shirts[shirtIndex];
     const selectedPants = pants[pantsIndex];
     const selectedShoes = shoes[shoesIndex];
@@ -599,7 +745,7 @@ completeButton.addEventListener("click", async function () {
     };
 
     try {
-        const response = await fetch("/api/outfits", {
+        const response = await apiRequest("/api/outfits", {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -647,6 +793,7 @@ const savedOutfitsList = document.getElementById("savedOutfitsList");
 const refreshOutfitsButton = document.getElementById("refreshOutfitsButton");
 
 async function loadSavedOutfits() {
+    if (!currentUser) return;
     savedOutfitsList.textContent = "Loading saved outfits...";
 
     try {
@@ -715,8 +862,183 @@ async function loadSavedOutfits() {
 
 refreshOutfitsButton.addEventListener("click", loadSavedOutfits);
 
-// Load saved outfits when the page opens.
-loadSavedOutfits();
+// ---------------------------------------
+// AI OUTFIT STYLIST
+// ---------------------------------------
+
+const aiStylistForm = document.getElementById("aiStylistForm");
+const aiStylistMessage = document.getElementById("aiStylistMessage");
+const aiOutfitResults = document.getElementById("aiOutfitResults");
+const aiStylistLoading = document.getElementById("aiStylistLoading");
+const generateAiOutfitsButton =
+    document.getElementById("generateAiOutfitsButton");
+const regenerateAiOutfitsButton =
+    document.getElementById("regenerateAiOutfitsButton");
+
+function createAiOutfitItem(label, item) {
+    const garment = document.createElement("div");
+    garment.className = "ai-outfit-item";
+
+    const garmentLabel = document.createElement("strong");
+    garmentLabel.textContent = label;
+    garment.appendChild(garmentLabel);
+
+    if (item.imageUrl) {
+        const image = document.createElement("img");
+        image.src = item.imageUrl;
+        image.alt = item.name;
+        image.onerror = function () {
+            image.remove();
+        };
+        garment.appendChild(image);
+    }
+
+    const name = document.createElement("span");
+    name.textContent = item.name;
+    garment.appendChild(name);
+
+    return garment;
+}
+
+function renderAiOutfit(recommendation, occasion) {
+    const card = document.createElement("article");
+    card.className = "ai-outfit-card";
+
+    const index = document.createElement("p");
+    index.className = "ai-outfit-index";
+    index.textContent = `LOOK / ${String(aiOutfitResults.children.length + 1).padStart(2, "0")}`;
+
+    const title = document.createElement("h3");
+    title.textContent = recommendation.name;
+
+    const pieces = document.createElement("div");
+    pieces.className = "ai-outfit-pieces";
+    pieces.append(
+        createAiOutfitItem("Top", recommendation.top),
+        createAiOutfitItem("Bottom", recommendation.bottom),
+        createAiOutfitItem("Shoes", recommendation.shoes)
+    );
+
+    const reason = document.createElement("p");
+    reason.className = "ai-outfit-reason";
+    reason.textContent = recommendation.reason;
+
+    const saveButton = document.createElement("button");
+    saveButton.className = "ai-outfit-save-button";
+    saveButton.type = "button";
+    saveButton.textContent = "Save Outfit";
+
+    const saveMessage = document.createElement("p");
+    saveMessage.className = "ai-outfit-save-message";
+    saveMessage.setAttribute("role", "status");
+
+    saveButton.addEventListener("click", async function () {
+        if (!currentUser) {
+            navigateToAccount("login", "saved-outfits");
+            return;
+        }
+
+        saveButton.disabled = true;
+        saveMessage.textContent = "Saving outfit...";
+
+        try {
+            const response = await apiRequest("/api/outfits", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    name: recommendation.name,
+                    occasion,
+                    top: recommendation.top.name,
+                    bottom: recommendation.bottom.name,
+                    shoes: recommendation.shoes.name
+                })
+            });
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || "Could not save outfit.");
+            }
+
+            saveMessage.textContent = "Outfit saved.";
+            await loadSavedOutfits();
+        } catch (error) {
+            console.error("Save AI outfit error:", error);
+            saveMessage.textContent = error.message || "Could not save outfit.";
+        } finally {
+            saveButton.disabled = false;
+        }
+    });
+
+    card.append(index, title, pieces, reason, saveButton, saveMessage);
+    return card;
+}
+
+aiStylistForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (!currentUser) {
+        navigateToAccount("login", "outfit-studio");
+        return;
+    }
+    if (generateAiOutfitsButton.disabled) return;
+
+    generateAiOutfitsButton.disabled = true;
+    generateAiOutfitsButton.setAttribute("aria-busy", "true");
+    aiStylistLoading.hidden = false;
+    aiStylistMessage.classList.remove("is-error");
+    aiStylistMessage.textContent = "";
+    regenerateAiOutfitsButton.hidden = true;
+    aiOutfitResults.replaceChildren();
+
+    try {
+        const formData = new FormData(aiStylistForm);
+        const response = await apiRequest("/api/ai-outfits", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                occasion: formData.get("occasion"),
+                style: formData.get("style")
+            })
+        });
+        let data;
+        try {
+            data = await response.json();
+        } catch {
+            throw new Error("The server returned an unreadable response. Check the server logs and try again.");
+        }
+
+        if (!response.ok || !data.success) {
+            throw new Error(data.message || "The Fit Lab could not build your fits. Please try again.");
+        }
+
+        if (!Array.isArray(data.recommendations) || data.recommendations.length !== 3) {
+            throw new Error("The Fit Lab returned an invalid response. Please build your fits again.");
+        }
+
+        data.recommendations.forEach(function (recommendation) {
+            aiOutfitResults.appendChild(
+                renderAiOutfit(recommendation, data.occasion)
+            );
+        });
+        regenerateAiOutfitsButton.hidden = false;
+    } catch (error) {
+        console.error("The Fit Lab request failed:", error.name);
+        aiStylistMessage.classList.add("is-error");
+        aiStylistMessage.textContent =
+            error.message || "The Fit Lab could not build your fits. Please try again.";
+    } finally {
+        generateAiOutfitsButton.disabled = false;
+        generateAiOutfitsButton.removeAttribute("aria-busy");
+        aiStylistLoading.hidden = true;
+    }
+});
+
+regenerateAiOutfitsButton.addEventListener("click", function () {
+    aiStylistForm.requestSubmit();
+});
 
 
 // ---------------------------------------
@@ -815,6 +1137,7 @@ function editClothingItem(id, item) {
 }
 
 async function loadWardrobe() {
+    if (!currentUser) return;
     wardrobeItems.textContent = "Loading your wardrobe...";
 
     try {
@@ -935,7 +1258,7 @@ clothingForm.addEventListener("submit", async function (event) {
         : "Saving clothing item...";
 
     try {
-        const response = await fetch(requestUrl, {
+        const response = await apiRequest(requestUrl, {
             method: isEditing ? "PUT" : "POST",
             headers: {
                 "Content-Type": "application/json"
@@ -995,7 +1318,7 @@ async function deleteClothingItem(id) {
     if (!confirmed) return;
 
     try {
-        const response = await fetch("/api/clothing/" + id, {
+        const response = await apiRequest("/api/clothing/" + id, {
             method: "DELETE"
         });
 
@@ -1014,5 +1337,21 @@ async function deleteClothingItem(id) {
     }
 }
 
-// LOAD WARDROBE WHEN THE PAGE OPENS
-loadWardrobe();
+async function initializeAuth() {
+    try {
+        const data = await window.OutfitAuth.getSession();
+        setAuthenticatedUser(data.authenticated ? data.user : null);
+
+        const sectionId = window.location.hash.slice(1);
+        const target = document.getElementById(sectionId);
+        if (currentUser && target && ["my-wardrobe", "saved-outfits"].includes(sectionId)) {
+            setActiveNavigation(sectionId);
+            target.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+    } catch (error) {
+        console.error("Session check failed:", error);
+        setAuthenticatedUser(null);
+    }
+}
+
+initializeAuth();

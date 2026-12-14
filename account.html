@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0a1020">
+    <title>Account | Outfit Completer</title>
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/style.css">
+</head>
+
+<body class="account-page-body">
+    <div class="ambient-background" aria-hidden="true">
+        <span class="ambient-orb ambient-orb-primary"></span>
+        <span class="ambient-orb ambient-orb-secondary"></span>
+        <span class="ambient-orb ambient-orb-tertiary"></span>
+        <span class="ambient-light-streak ambient-light-streak-one"></span>
+        <span class="ambient-light-streak ambient-light-streak-two"></span>
+        <span class="ambient-cursor-glow"></span>
+    </div>
+
+    <main class="account-page-shell">
+        <div class="account-page-topbar">
+            <a class="account-back-link" href="/">
+                <span aria-hidden="true">←</span> Outfit Completer
+            </a>
+            <button class="theme-toggle" type="button" data-theme-toggle>
+                Light mode
+            </button>
+        </div>
+
+        <section class="account-panel" aria-labelledby="accountHeading">
+            <div class="account-panel-inner">
+                <p class="account-panel-eyebrow" id="accountEyebrow">OUTFIT COMPLETER</p>
+                <h1 id="accountHeading">Welcome back</h1>
+                <p class="account-panel-intro" id="accountIntro">
+                    Sign in to continue to your collection.
+                </p>
+
+                <form class="account-form" id="accountForm">
+                    <label class="auth-field">
+                        <span>Email address</span>
+                        <input id="accountEmail" name="email" type="email" autocomplete="email" maxlength="254" required>
+                    </label>
+                    <label class="auth-field">
+                        <span>Password</span>
+                        <input id="accountPassword" name="password" type="password" autocomplete="current-password" minlength="1" maxlength="128" required>
+                    </label>
+                    <p class="auth-password-hint" id="accountPasswordHint" hidden>
+                        Use at least 10 characters for your password.
+                    </p>
+                    <p class="auth-message account-message" id="accountMessage" role="status" aria-live="polite"></p>
+                    <button class="auth-submit-button account-submit-button" id="accountSubmitButton" type="submit">
+                        Sign In
+                    </button>
+                </form>
+                <p class="account-mode-prompt">
+                    <button class="account-mode-switch" id="accountModeSwitch" type="button">
+                        New here? Create an account
+                    </button>
+                </p>
+
+                <section class="account-signed-in" id="accountSignedIn" aria-live="polite" hidden>
+                    <h2>You're signed in.</h2>
+                    <p id="signedInEmail"></p>
+                    <a class="account-secondary-link" href="/">Continue to Outfit Studio</a>
+                </section>
+
+                <section class="account-settings" id="accountSettings" hidden>
+                    <p class="account-session-email" id="settingsEmail"></p>
+                    <p class="auth-message account-message" id="settingsMessage" role="status" aria-live="polite"></p>
+                    <button class="account-logout-button" id="settingsLogoutButton" type="button">Log Out</button>
+                    <a class="account-secondary-link" href="/">Back to Outfit Studio</a>
+                </section>
+            </div>
+        </section>
+    </main>
+
+    <script src="/auth-client.js"></script>
+    <script src="/account.js"></script>
+</body>
+
+</html>

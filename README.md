@@ -4,7 +4,7 @@
 
 Outfit Completer is an interactive web application that helps users discover clothing items and create outfit combinations. Users can search for clothing products through the eBay API, receive outfit recommendations, save completed outfits and manage their personal clothing collection.
 
-The application uses MongoDB Atlas to store clothing items and saved outfits, allowing users to access their saved data after refreshing the website.
+Visitors can use the Outfit Studio and eBay search without an account. Registration and login unlock a private clothing collection, saved outfits and AI styling based only on the signed-in user's wardrobe. MongoDB stores account data and server-side sessions.
 
 ## Technologies Used
 
@@ -45,11 +45,26 @@ The application uses MongoDB Atlas to store clothing items and saved outfits, al
 - Delete clothing items from the collection.
 - Retrieve stored items from MongoDB after refreshing the website.
 
+### 5. The Fit Lab
+- Choose an occasion and style to generate three outfit recommendations.
+- Recommendations use MongoDB clothing item IDs from the signed-in user's wardrobe.
+- Each recommendation includes a top, bottom, shoes and a styling explanation.
+- Save recommendations through the existing saved-outfits feature.
+
+### 6. Accounts and private collections
+- Create an account with an email and password, log in, and log out.
+- Use the dedicated Account page for sign-in, registration and account settings.
+- Open the account menu from the main navigation to reach My Collection, Account Settings or Log Out.
+- Passwords are stored as salted scrypt hashes; raw passwords are never stored.
+- Server-side sessions are stored in MongoDB and sent in HttpOnly, SameSite cookies.
+- Each new clothing item and saved outfit is associated with its account.
+- Existing clothing and outfit documents remain unchanged and unassigned; accounts cannot see or modify them.
+
 ## Database Structure
 
 **Database:** `outfitCompleter`
 
-The application uses two MongoDB collections:
+The app's wardrobe and outfit data is stored in two MongoDB collections. Account records use `users`; server-side session records use `sessions`.
 
 ### clothingItems
 
@@ -57,6 +72,7 @@ Stores individual clothing items.
 
 Fields:
 - `_id`
+- `userId` (new account-owned records only; existing records remain unassigned)
 - `name`
 - `category`
 - `colour`
@@ -65,12 +81,21 @@ Fields:
 - `createdAt`
 - `updatedAt` (when updated)
 
+### users
+
+Stores normalized email addresses, password hashes and account creation dates. Passwords are never stored in plain text.
+
+### sessions
+
+Stores server-side login sessions and expires old sessions automatically. This collection is managed by the session store.
+
 ### outfits
 
 Stores completed outfit combinations.
 
 Fields:
 - `_id`
+- `userId` (new account-owned records only; existing records remain unassigned)
 - `name`
 - `occasion`
 - `top`
@@ -85,19 +110,35 @@ Fields:
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/clothing` | Retrieve clothing items |
-| POST | `/api/clothing` | Add a clothing item |
-| PUT | `/api/clothing/:id` | Update a clothing item |
-| DELETE | `/api/clothing/:id` | Delete a clothing item |
+| GET | `/api/clothing` | Retrieve the signed-in user's clothing items |
+| POST | `/api/clothing` | Add a clothing item to the signed-in user's collection |
+| PUT | `/api/clothing/:id` | Update an owned clothing item |
+| DELETE | `/api/clothing/:id` | Delete an owned clothing item |
 
 ### Saved Outfits
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| GET | `/api/outfits` | Retrieve saved outfits |
-| POST | `/api/outfits` | Save a completed outfit |
-| PUT | `/api/outfits/:id` | Update a saved outfit |
-| DELETE | `/api/outfits/:id` | Delete a saved outfit |
+| GET | `/api/outfits` | Retrieve the signed-in user's saved outfits |
+| POST | `/api/outfits` | Save an outfit to the signed-in user's collection |
+| PUT | `/api/outfits/:id` | Update an owned saved outfit |
+| DELETE | `/api/outfits/:id` | Delete an owned saved outfit |
+
+### Accounts
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/auth/csrf` | Start a session and receive its CSRF token |
+| GET | `/api/auth/me` | Check the current login state |
+| POST | `/api/auth/register` | Register and sign in |
+| POST | `/api/auth/login` | Sign in |
+| POST | `/api/auth/logout` | Destroy the current session |
+
+### The Fit Lab
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| POST | `/api/ai-outfits` | Generate three outfit recommendations from the signed-in user's wardrobe (login required) |
 
 ### eBay Search
 
@@ -111,8 +152,11 @@ Fields:
 api-testing/
 │
 ├── index.html
+├── account.html
 ├── style.css
 ├── script.js
+├── account.js
+├── auth-client.js
 ├── server.js
 ├── package.json
 ├── package-lock.json
@@ -140,10 +184,12 @@ The application requires the following environment variables:
 EBAY_CLIENT_ID=your_ebay_client_id
 EBAY_CLIENT_SECRET=your_ebay_client_secret
 MONGODB_URI=your_mongodb_connection_string
+OPENAI_API_KEY=your_openai_api_key
+SESSION_SECRET=generate_a_random_secret_at_least_32_characters_long
 PORT=3000
 ```
 
-Replace the placeholder values with your own credentials. Never publish API credentials or database connection strings.
+Generate `SESSION_SECRET` locally, for example with `openssl rand -base64 48`. Replace the other placeholders with your own credentials. Never publish API credentials, database connection strings or the session secret. Keep `.env` out of version control.
 
 ### 3. Run the Application
 
@@ -159,7 +205,17 @@ Open the application in your browser:
 http://localhost:3000
 ```
 
+Select **Sign In** in the main navigation to open the Account page. Choose **Create Account** to register, or sign in with an existing account. After signing in, **My Account** opens the menu for My Collection, Account Settings and Log Out.
+
 ## Testing
+
+Run the automated unit and authentication/ownership tests:
+
+```bash
+npm test
+```
+
+The authentication tests use an in-memory session store and fake collections; they do not connect to or change MongoDB data.
 
 The following functionality was manually tested in the local application:
 
